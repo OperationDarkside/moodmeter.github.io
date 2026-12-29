@@ -16,6 +16,14 @@ import {
 } from "./storage.js";
 import { escapeHtml } from "./charts.js";
 import {
+  buildCsvBlob,
+  buildOdsBlob,
+  buildTxtBlob,
+  buildXlsxBlob,
+  downloadBlob,
+  exportFilename
+} from "./export.js";
+import {
   renderDashboardView,
   renderNav,
   renderReportsView,
@@ -36,6 +44,8 @@ const state = {
   settings: {
     language: "en",
     theme: "auto",
+    textColor: null,
+    bgColor: null,
     workouts: DEFAULT_WORKOUTS.en.map((w) => ({ ...w }))
   },
   lastBackupAt: null,
@@ -68,12 +78,96 @@ function showToast(message) {
   }, 1400);
 }
 
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16)
+  };
+}
+
+function rgbToHex(r, g, b) {
+  const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+  return `#${[clamp(r), clamp(g), clamp(b)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function mixHex(hexA, hexB, weightB) {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  const w = Math.max(0, Math.min(1, weightB));
+  return rgbToHex(
+    a.r + (b.r - a.r) * w,
+    a.g + (b.g - a.g) * w,
+    a.b + (b.b - a.b) * w
+  );
+}
+
+function luminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const s = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
+}
+
 function applyTheme(theme) {
   const root = document.documentElement;
   if (theme === "light" || theme === "dark") {
     root.setAttribute("data-theme", theme);
   } else {
     root.removeAttribute("data-theme");
+  }
+
+  // Apply custom font & background colors smoothly on top of theme
+  const customProps = [
+    "--bg",
+    "--surface",
+    "--surface-muted",
+    "--surface-hover",
+    "--border",
+    "--border-strong",
+    "--text",
+    "--text-muted"
+  ];
+  for (const prop of customProps) {
+    root.style.removeProperty(prop);
+  }
+
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+  const isDarkTheme = theme === "dark" || (theme === "auto" && prefersDark);
+  const effectiveBg = state.settings.bgColor || (isDarkTheme ? "#111612" : "#f5f7f3");
+  const effectiveText = state.settings.textColor || (isDarkTheme ? "#eef3ee" : "#161d17");
+
+  if (state.settings.bgColor) {
+    const bg = state.settings.bgColor;
+    const isDarkBg = luminance(bg) < 0.25;
+    const surface = isDarkBg ? mixHex(bg, "#ffffff", 0.07) : mixHex(bg, "#ffffff", 0.65);
+    const muted = isDarkBg ? mixHex(bg, "#ffffff", 0.12) : mixHex(bg, effectiveText, 0.06);
+    const hover = isDarkBg ? mixHex(bg, "#ffffff", 0.18) : mixHex(bg, effectiveText, 0.11);
+    const border = isDarkBg ? mixHex(bg, "#ffffff", 0.18) : mixHex(bg, effectiveText, 0.14);
+    const borderStrong = isDarkBg ? mixHex(bg, "#ffffff", 0.3) : mixHex(bg, effectiveText, 0.24);
+    root.style.setProperty("--bg", bg);
+    root.style.setProperty("--surface", surface);
+    root.style.setProperty("--surface-muted", muted);
+    root.style.setProperty("--surface-hover", hover);
+    root.style.setProperty("--border", border);
+    root.style.setProperty("--border-strong", borderStrong);
+    root.style.colorScheme = isDarkBg ? "dark" : "light";
+  } else {
+    root.style.removeProperty("color-scheme");
+  }
+
+  if (state.settings.textColor) {
+    const txt = state.settings.textColor;
+    root.style.setProperty("--text", txt);
+    root.style.setProperty("--text-muted", mixHex(txt, effectiveBg, 0.35));
+  } else if (state.settings.bgColor) {
+    // Ensure secondary text stays crisp if only background color was changed
+    const autoText = luminance(effectiveBg) < 0.25 ? "#eef3ee" : "#161d17";
+    root.style.setProperty("--text", autoText);
+    root.style.setProperty("--text-muted", mixHex(autoText, effectiveBg, 0.35));
   }
 }
 
@@ -139,14 +233,7 @@ function handleExportJson() {
   const payload = buildBackupPayload({ entries: state.entries, settings: state.settings });
   const json = JSON.stringify(payload, null, 2);
   const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `moodmeter-backup-${toDateKey(new Date())}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(blob, exportFilename("backup", "json"));
 
   const nowIso = new Date().toISOString();
   state.lastBackupAt = nowIso;
@@ -154,6 +241,60 @@ function handleExportJson() {
     render();
     showToast(t(state.settings.language, "exportedToast"));
   });
+}
+
+async function handleShareBackup() {
+  const lang = state.settings.language;
+  const payload = buildBackupPayload({ entries: state.entries, settings: state.settings });
+  const json = JSON.stringify(payload, null, 2);
+  const filename = exportFilename("backup", "json");
+  const blob = new Blob([json], { type: "application/json" });
+
+  try {
+    const file = new File([blob], filename, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        title: "Foxabit Backup",
+        text: `Foxabit backup (${toDateKey(new Date())})`,
+        files: [file]
+      });
+      const nowIso = new Date().toISOString();
+      state.lastBackupAt = nowIso;
+      await saveMeta("lastBackupAt", nowIso);
+      render();
+      showToast(t(lang, "exportedToast"));
+      return;
+    }
+  } catch (err) {
+    // User dismissed share sheet — do not force an unwanted download
+    if (err && err.name === "AbortError") return;
+  }
+
+  // Fallback for desktop browsers that don't support file sharing
+  downloadBlob(blob, filename);
+  const nowIso = new Date().toISOString();
+  state.lastBackupAt = nowIso;
+  await saveMeta("lastBackupAt", nowIso);
+  render();
+  showToast(t(lang, "shareUnsupportedToast"));
+}
+
+function handleExportFormat(format) {
+  const lang = state.settings.language;
+  let blob = null;
+  if (format === "csv") {
+    blob = buildCsvBlob(state.entries, state.settings, lang);
+  } else if (format === "txt") {
+    blob = buildTxtBlob(state.entries, state.settings, lang);
+  } else if (format === "xlsx") {
+    blob = buildXlsxBlob(state.entries, state.settings, lang);
+  } else if (format === "ods") {
+    blob = buildOdsBlob(state.entries, state.settings, lang);
+  } else {
+    return;
+  }
+  downloadBlob(blob, exportFilename("export", format));
+  showToast(`${t(lang, "exportedFormatToast")}: ${format.toUpperCase()} ✓`);
 }
 
 let pendingImport = null;
@@ -316,6 +457,31 @@ document.addEventListener("click", async (event) => {
       break;
     }
 
+    case "set-text-color": {
+      const color = btn.dataset.color || null;
+      state.settings.textColor = color;
+      await saveMeta("settings", state.settings);
+      render();
+      break;
+    }
+
+    case "set-bg-color": {
+      const color = btn.dataset.color || null;
+      state.settings.bgColor = color;
+      await saveMeta("settings", state.settings);
+      render();
+      break;
+    }
+
+    case "reset-colors": {
+      state.settings.textColor = null;
+      state.settings.bgColor = null;
+      await saveMeta("settings", state.settings);
+      render();
+      showToast(t(lang, "colorsResetToast"));
+      break;
+    }
+
     case "reset-workouts": {
       const defaults = DEFAULT_WORKOUTS[state.settings.language] || DEFAULT_WORKOUTS.en;
       state.settings.workouts = defaults.map((w) => ({ ...w }));
@@ -327,6 +493,14 @@ document.addEventListener("click", async (event) => {
 
     case "export-json":
       handleExportJson();
+      break;
+
+    case "share-backup":
+      await handleShareBackup();
+      break;
+
+    case "export-format":
+      handleExportFormat(btn.dataset.format);
       break;
 
     case "apply-import": {
@@ -401,6 +575,16 @@ document.addEventListener("change", async (event) => {
       state.noteExpanded = false;
       render();
     }
+  } else if (target.dataset?.action === "pick-text-color") {
+    state.settings.textColor = target.value;
+    clearTimeout(colorSaveTimer);
+    await saveMeta("settings", state.settings);
+    render();
+  } else if (target.dataset?.action === "pick-bg-color") {
+    state.settings.bgColor = target.value;
+    clearTimeout(colorSaveTimer);
+    await saveMeta("settings", state.settings);
+    render();
   } else if (target.dataset?.action === "import-json") {
     const file = target.files?.[0];
     target.value = "";
@@ -419,6 +603,34 @@ document.addEventListener("change", async (event) => {
   }
 });
 
+let colorSaveTimer = null;
+
+function updateColorPreviewUI() {
+  const preview = mainEl.querySelector("#color-preview-box");
+  const badge = mainEl.querySelector("#contrast-badge");
+  const textTag = mainEl.querySelector("#text-color-label");
+  const bgTag = mainEl.querySelector("#bg-color-label");
+  const lang = state.settings.language;
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+  const isDark = state.settings.theme === "dark" || (state.settings.theme === "auto" && prefersDark);
+  const bg = state.settings.bgColor || (isDark ? "#111612" : "#f5f7f3");
+  const txt = state.settings.textColor || (isDark ? "#eef3ee" : "#161d17");
+  if (preview) {
+    preview.style.background = bg;
+    preview.style.color = txt;
+  }
+  if (textTag) textTag.textContent = state.settings.textColor || t(lang, "defaultWord");
+  if (bgTag) bgTag.textContent = state.settings.bgColor || t(lang, "defaultWord");
+  if (badge) {
+    const l1 = luminance(txt);
+    const l2 = luminance(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const low = ratio < 4.5;
+    badge.className = `badge ${low ? "badge-warning" : "badge-accent"}`;
+    badge.textContent = `${low ? `⚠️ ${t(lang, "contrastWarning")}` : `✓ ${t(lang, "contrastGood")}`} (${ratio.toFixed(1)}:1)`;
+  }
+}
+
 document.addEventListener("input", (event) => {
   const target = event.target;
   if (target.dataset?.action === "edit-note") {
@@ -436,6 +648,18 @@ document.addEventListener("input", (event) => {
       }
       showToast(t(state.settings.language, "savedToast"));
     }, 550);
+  } else if (target.dataset?.action === "pick-text-color") {
+    state.settings.textColor = target.value;
+    applyTheme(state.settings.theme);
+    updateColorPreviewUI();
+    clearTimeout(colorSaveTimer);
+    colorSaveTimer = setTimeout(() => saveMeta("settings", state.settings), 250);
+  } else if (target.dataset?.action === "pick-bg-color") {
+    state.settings.bgColor = target.value;
+    applyTheme(state.settings.theme);
+    updateColorPreviewUI();
+    clearTimeout(colorSaveTimer);
+    colorSaveTimer = setTimeout(() => saveMeta("settings", state.settings), 250);
   }
 });
 

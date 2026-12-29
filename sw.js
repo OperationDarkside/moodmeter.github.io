@@ -1,4 +1,4 @@
-const CACHE_VERSION = "moodmeter-v1.0.2";
+const CACHE_VERSION = "foxabit-v2.0.0";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -7,10 +7,12 @@ const APP_SHELL = [
   "./js/constants.js",
   "./js/date.js",
   "./js/storage.js",
+  "./js/export.js",
   "./js/charts.js",
   "./js/views.js",
   "./js/app.js",
-  "./icons/icon.svg",
+  "./icons/favicon-32.png",
+  "./icons/foxabit-logo.webp",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png",

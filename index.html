@@ -9,10 +9,10 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Moodmeter" />
-    <title>Moodmeter</title>
+    <meta name="apple-mobile-web-app-title" content="Foxabit" />
+    <title>Foxabit</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="./css/styles.css" />
@@ -20,12 +20,19 @@
   <body>
     <div id="app" class="app-shell">
       <nav class="nav" aria-label="Primary navigation">
-        <div class="nav-brand" aria-hidden="true">
-          <img src="./icons/icon.svg" alt="" class="nav-brand-icon" />
-          <span class="nav-brand-name">Moodmeter</span>
+        <div class="nav-brand">
+          <div class="brand-logo-wrap">
+            <img src="./icons/foxabit-logo.webp" alt="Foxabit" class="nav-brand-logo" />
+          </div>
         </div>
         <div class="nav-items" id="nav-items"></div>
       </nav>
+
+      <header class="mobile-brand-bar" aria-label="Foxabit">
+        <div class="mobile-logo-wrap">
+          <img src="./icons/foxabit-logo.webp" alt="Foxabit" class="mobile-brand-logo" />
+        </div>
+      </header>
 
       <main id="main-content" class="main-content" tabindex="-1"></main>
     </div>

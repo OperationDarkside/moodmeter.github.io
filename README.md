@@ -1,4 +1,4 @@
-# Moodmeter
+# Foxabit
 
 A simple, calm, ADHD-friendly, mobile-first Progressive Web App (PWA) for tracking daily mood, menstrual period days, and 7 customizable workouts — stored 100% privately on your device.
 
@@ -16,9 +16,12 @@ A simple, calm, ADHD-friendly, mobile-first Progressive Web App (PWA) for tracki
   - Tappable monthly calendar heatmap
   - Yearly "Year in Pixels" overview (12 mini-month grids)
   - Mood distribution and per-workout completion breakdowns
-- **JSON Backup & Restore** — Export everything to a human-readable `.json` file and restore later via **Merge** (keeps newer entries) or **Replace**.
-- **Installable Android PWA** — Offline-first service worker, `manifest.webmanifest`, standard and maskable icons.
-- **Bilingual (English / Deutsch)** and **Auto / Light / Dark** theme support.
+- **Backup, Share & Multi-Format Export** —
+  - Lossless `.json` backup & restore (**Merge** or **Replace**; also imports older Moodmeter backups).
+  - **Share / Save to Drive** button using the native Web Share API so Android users can send backups straight to Google Drive without any server or OAuth setup.
+  - Offline client-side exports to **CSV**, **TXT**, **XLSX**, and **ODS** (zero external dependencies).
+- **Installable Android PWA** — Offline-first service worker, `manifest.webmanifest`, standard and maskable Foxabit icons, and visible Foxabit logo on mobile and desktop.
+- **Bilingual (English / Deutsch)**, **Auto / Light / Dark** theme, and **custom Font & Background colors** with presets, pickers, and a contrast indicator.
 
 ## Mood Scale (`Stimmung.pdf`)
 
@@ -33,7 +36,7 @@ A simple, calm, ADHD-friendly, mobile-first Progressive Web App (PWA) for tracki
 
 ## How Local Storage Works
 
-All entries and settings stay inside your browser's **IndexedDB** (`moodmeter_db`) — nothing is ever sent to any server. On startup, the app also asks the browser for persistent storage (`navigator.storage.persist()`) so Android resists clearing your data. Because browser storage is tied to that device and browser, exporting a JSON backup periodically from **Settings → Backup & Restore** is recommended.
+All entries and settings stay inside your browser's **IndexedDB** (`moodmeter_db`, retained internally for seamless upgrades from earlier Moodmeter versions) — nothing is ever sent to any server. On startup, the app also asks the browser for persistent storage (`navigator.storage.persist()`) so Android resists clearing your data. Because browser storage is tied to that device and browser, exporting a JSON backup periodically from **Settings → Backup & Restore** is recommended.
 
 ## Running Locally
 
@@ -51,5 +54,5 @@ Browsers only allow installing a PWA over **HTTPS** (or `localhost`). To install
 
 1. Host this static folder on any free HTTPS host (e.g., GitHub Pages, Netlify, or Cloudflare Pages). Zero build step is required.
 2. Open the URL in **Chrome** or **Edge** on your Android phone or tablet.
-3. Tap the **Install Moodmeter** button in **Settings** (or open the browser menu `⋮` → **Install app** / **Add to Home screen**).
-4. Once installed, Moodmeter launches full-screen like a native app and works offline.
+3. Tap the **Install Foxabit** button in **Settings** (or open the browser menu `⋮` → **Install app** / **Add to Home screen**).
+4. Once installed, Foxabit launches full-screen like a native app and works offline.

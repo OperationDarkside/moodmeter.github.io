@@ -1,4 +1,13 @@
-import { FLOW_LEVELS, MOODS, MOOD_BY_VALUE, moodColorName, moodLabel, t } from "./constants.js";
+import {
+  BG_COLOR_PRESETS,
+  FLOW_LEVELS,
+  FONT_COLOR_PRESETS,
+  MOODS,
+  MOOD_BY_VALUE,
+  moodColorName,
+  moodLabel,
+  t
+} from "./constants.js";
 import {
   addDays,
   formatDateTime,
@@ -591,11 +600,68 @@ export function renderReportsView(state) {
   `;
 }
 
+function hexToRgb(hex) {
+  const clean = hex.replace("#", "");
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16)
+  };
+}
+
+function relativeLuminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const srgb = [r, g, b].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+function contrastRatio(hexA, hexB) {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function effectiveThemeColors(theme) {
+  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches;
+  const isDark = theme === "dark" || (theme === "auto" && prefersDark);
+  return isDark ? { text: "#eef3ee", bg: "#111612" } : { text: "#161d17", bg: "#f5f7f3" };
+}
+
 export function renderSettingsView(state) {
   const lang = state.settings.language;
   const theme = state.settings.theme;
+  const textColor = state.settings.textColor || null;
+  const bgColor = state.settings.bgColor || null;
+  const themeDefaults = effectiveThemeColors(theme);
+  const effectiveText = textColor || themeDefaults.text;
+  const effectiveBg = bgColor || themeDefaults.bg;
+  const contrast = contrastRatio(effectiveText, effectiveBg);
+  const lowContrast = contrast < 4.5;
   const isStandalone =
     window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator?.standalone === true;
+
+  const fontSwatches = FONT_COLOR_PRESETS.map((p) => {
+    const active = textColor === p.value;
+    const label = p.labelKey ? t(lang, p.labelKey) : p.label;
+    if (p.swatch === "auto") {
+      return `<button type="button" class="color-swatch swatch-auto ${active ? "is-active" : ""}" data-action="set-text-color" data-color="" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}">A</button>`;
+    }
+    return `<button type="button" class="color-swatch ${active ? "is-active" : ""}" data-action="set-text-color" data-color="${p.value}" style="background:${p.value}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}"></button>`;
+  }).join("");
+
+  const bgSwatches = BG_COLOR_PRESETS.map((p) => {
+    const active = bgColor === p.value;
+    const label = p.labelKey ? t(lang, p.labelKey) : p.label;
+    if (p.swatch === "auto") {
+      return `<button type="button" class="color-swatch swatch-auto ${active ? "is-active" : ""}" data-action="set-bg-color" data-color="" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}">↺</button>`;
+    }
+    return `<button type="button" class="color-swatch ${active ? "is-active" : ""}" data-action="set-bg-color" data-color="${p.value}" style="background:${p.value}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}"></button>`;
+  }).join("");
 
   const workoutRows = state.settings.workouts
     .map(
@@ -665,10 +731,23 @@ export function renderSettingsView(state) {
       </div>
       <div class="btn-row">
         <button type="button" class="btn btn-primary" data-action="export-json">⬇️ ${t(lang, "exportBtn")}</button>
+        <button type="button" class="btn btn-secondary" data-action="share-backup">📤 ${t(lang, "shareBackupBtn")}</button>
         <label class="btn btn-secondary" style="cursor:pointer">
           ⬆️ ${t(lang, "importBtn")}
           <input type="file" accept="application/json,.json" class="file-input-hidden" data-action="import-json" />
         </label>
+      </div>
+      <p class="card-hint">${t(lang, "shareBackupHint")}</p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">📊 ${t(lang, "exportFormatsTitle")}</h2>
+      <p class="card-hint">${t(lang, "exportFormatsDesc")}</p>
+      <div class="export-grid">
+        <button type="button" class="btn btn-secondary export-btn" data-action="export-format" data-format="csv">📄 ${t(lang, "exportCsvBtn")}</button>
+        <button type="button" class="btn btn-secondary export-btn" data-action="export-format" data-format="txt">📝 ${t(lang, "exportTxtBtn")}</button>
+        <button type="button" class="btn btn-secondary export-btn" data-action="export-format" data-format="xlsx">📗 ${t(lang, "exportXlsxBtn")}</button>
+        <button type="button" class="btn btn-secondary export-btn" data-action="export-format" data-format="ods">📘 ${t(lang, "exportOdsBtn")}</button>
       </div>
     </section>
 
@@ -688,6 +767,49 @@ export function renderSettingsView(state) {
           <button type="button" class="pill-option ${theme === "light" ? "is-active" : ""}" data-action="set-theme" data-theme="light">${t(lang, "themeLight")}</button>
           <button type="button" class="pill-option ${theme === "dark" ? "is-active" : ""}" data-action="set-theme" data-theme="dark">${t(lang, "themeDark")}</button>
         </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header" style="flex-wrap:wrap">
+        <div>
+          <h2 class="card-title">🖌️ ${t(lang, "customColorsTitle")}</h2>
+          <p class="card-hint">${t(lang, "customColorsDesc")}</p>
+        </div>
+        ${
+          textColor || bgColor
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="reset-colors">${t(lang, "resetColorsBtn")}</button>`
+            : ""
+        }
+      </div>
+
+      <div class="color-control">
+        <div class="color-control-head">
+          <label for="picker-text-color" style="font-weight:700">${t(lang, "textColorLabel")}</label>
+          <div class="color-picker-wrap">
+            <span class="color-hex-tag" id="text-color-label">${textColor || t(lang, "defaultWord")}</span>
+            <input type="color" id="picker-text-color" class="color-input" data-action="pick-text-color" value="${effectiveText}" aria-label="${escapeHtml(t(lang, "textColorLabel"))}" />
+          </div>
+        </div>
+        <div class="swatch-row">${fontSwatches}</div>
+      </div>
+
+      <div class="color-control">
+        <div class="color-control-head">
+          <label for="picker-bg-color" style="font-weight:700">${t(lang, "bgColorLabel")}</label>
+          <div class="color-picker-wrap">
+            <span class="color-hex-tag" id="bg-color-label">${bgColor || t(lang, "defaultWord")}</span>
+            <input type="color" id="picker-bg-color" class="color-input" data-action="pick-bg-color" value="${effectiveBg}" aria-label="${escapeHtml(t(lang, "bgColorLabel"))}" />
+          </div>
+        </div>
+        <div class="swatch-row">${bgSwatches}</div>
+      </div>
+
+      <div class="color-preview-box" id="color-preview-box" style="background:${effectiveBg};color:${effectiveText}">
+        <span style="font-weight:800">${t(lang, "previewSample")}</span>
+        <span class="badge ${lowContrast ? "badge-warning" : "badge-accent"}" id="contrast-badge">
+          ${lowContrast ? `⚠️ ${t(lang, "contrastWarning")}` : `✓ ${t(lang, "contrastGood")}`} (${contrast.toFixed(1)}:1)
+        </span>
       </div>
     </section>
 

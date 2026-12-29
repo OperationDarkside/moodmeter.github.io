@@ -83,9 +83,17 @@ export function isEntryEmpty(entry) {
   return entry.mood === null && !entry.period && (!entry.workouts || entry.workouts.length === 0) && !entry.note?.trim();
 }
 
+function normalizeHexColor(val) {
+  if (typeof val !== "string") return null;
+  const trimmed = val.trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(trimmed) ? trimmed : null;
+}
+
 export function normalizeSettings(raw) {
   const language = raw?.language === "de" ? "de" : "en";
   const theme = ["auto", "light", "dark"].includes(raw?.theme) ? raw.theme : "auto";
+  const textColor = normalizeHexColor(raw?.textColor);
+  const bgColor = normalizeHexColor(raw?.bgColor);
   const baseWorkouts = DEFAULT_SETTINGS.workouts;
   const workouts = baseWorkouts.map((def, i) => {
     const incoming = Array.isArray(raw?.workouts)
@@ -95,7 +103,7 @@ export function normalizeSettings(raw) {
     const icon = typeof incoming?.icon === "string" && incoming.icon.trim() ? incoming.icon.trim().slice(0, 4) : def.icon;
     return { id: def.id, name, icon };
   });
-  return { language, theme, workouts };
+  return { language, theme, textColor, bgColor, workouts };
 }
 
 export async function loadAllData() {
@@ -244,7 +252,7 @@ export function buildBackupPayload({ entries, settings }) {
     }
   }
   return {
-    app: "moodmeter",
+    app: "foxabit",
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
     settings: normalizeSettings(settings),
@@ -260,7 +268,7 @@ export function parseAndValidateBackup(jsonText) {
     return { valid: false };
   }
   if (!parsed || typeof parsed !== "object") return { valid: false };
-  if (parsed.app && parsed.app !== "moodmeter") return { valid: false };
+  if (parsed.app && parsed.app !== "foxabit" && parsed.app !== "moodmeter") return { valid: false };
   if (!parsed.entries || typeof parsed.entries !== "object") return { valid: false };
 
   const entries = {};

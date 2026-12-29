@@ -1,6 +1,6 @@
 {
-  "name": "Moodmeter — Daily Mood, Cycle & Workouts",
-  "short_name": "Moodmeter",
+  "name": "Foxabit — Daily Mood, Cycle & Workouts",
+  "short_name": "Foxabit",
   "description": "Simple, calm, ADHD-friendly daily mood, period, and workout tracker stored privately on your device.",
   "id": "./",
   "start_url": "./",
@@ -28,12 +28,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "./icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ],
   "shortcuts": [
