@@ -1360,15 +1360,14 @@ h1, h2, h3, p {
 }
 
 .year-pixel.has-workout::after {
-  content: "";
+  content: "🔥";
   position: absolute;
-  bottom: 2px;
-  right: 2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  line-height: 1;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.55));
 }
 
 /* Distribution & Workout Bars */

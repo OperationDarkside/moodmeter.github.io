@@ -652,7 +652,7 @@ export function renderReportsView(state) {
         ${renderYearPixels(year, state.entries, state.todayKey, lang, { moodFilter: calMoodFilter })}
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-swatch-period"></span>${t(lang, "periodBandLegend")}</span>
-          <span class="legend-item">• ${t(lang, "workoutCountLegend")}</span>
+          <span class="legend-item">🔥 ${t(lang, "workoutCountLegend")}</span>
         </div>
       </section>
     `;
