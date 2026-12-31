@@ -37,11 +37,22 @@ export function renderProgressRing(value, max, size = 76) {
   `;
 }
 
+// Distinct, calm, high-contrast colors for workout pie slices
+export const WORKOUT_COLORS = [
+  "#069a2e",
+  "#2f7ed8",
+  "#f59e0b",
+  "#9b59b6",
+  "#e65c4f",
+  "#14b8a6",
+  "#64748b"
+];
+
 // points: Array<{ label, value (1..6 or null), period (bool), workouts (int), dateKey? }>
 export function renderMoodTrendSVG(points, { showWorkouts = true } = {}) {
   if (!points || points.length === 0) return "";
   const W = 640;
-  const H = showWorkouts ? 260 : 218;
+  const H = showWorkouts ? 248 : 214;
   const padL = 56;
   const padR = 20;
   const padT = 18;
@@ -76,7 +87,7 @@ export function renderMoodTrendSVG(points, { showWorkouts = true } = {}) {
     })
     .join("");
 
-  // Connected line segments (break across unlogged gaps? Connect softly with dashed or solid segments)
+  // Connected line segments
   const segments = [];
   let current = [];
   for (let i = 0; i < points.length; i += 1) {
@@ -125,30 +136,48 @@ export function renderMoodTrendSVG(points, { showWorkouts = true } = {}) {
     .map((pt, i) => {
       if (i % labelEvery !== 0 && i !== n - 1) return "";
       const x = getX(i);
-      return `<text x="${x.toFixed(1)}" y="${(plotBottom + 26).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-muted)">${escapeHtml(pt.label)}</text>`;
+      return `<text x="${x.toFixed(1)}" y="${(plotBottom + 24).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-muted)">${escapeHtml(pt.label)}</text>`;
     })
     .join("");
 
-  // Optional workout mini-bars row
+  // Clean integrated workout dot row anchored on a subtle baseline (replaces detached floating green bars)
   let workoutSvg = "";
   if (showWorkouts) {
-    const maxW = Math.max(1, ...points.map((p) => p.workouts || 0));
-    const baseY = H - 10;
-    const barMaxH = 26;
-    const barW = Math.max(4, Math.min(18, slotW * 0.6));
-    workoutSvg = points
-      .map((pt, i) => {
-        const count = pt.workouts || 0;
-        if (count <= 0) return "";
-        const h = Math.max(5, (count / maxW) * barMaxH);
-        const x = getX(i) - barW / 2;
-        return `
-          <rect x="${x.toFixed(1)}" y="${(baseY - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="var(--accent)" opacity="0.88">
-            <title>${escapeHtml(pt.label)}: ${count}</title>
-          </rect>
-        `;
-      })
-      .join("");
+    const dividerY = plotBottom + 36;
+    const laneY = dividerY + 20;
+    const isDense = n > 14;
+    const dotR = isDense ? 4.2 : 5.2;
+    workoutSvg = `
+      <line x1="${padL - 8}" y1="${dividerY}" x2="${W - padR + 4}" y2="${dividerY}" stroke="var(--border)" stroke-width="1"/>
+      <text x="${padL - 18}" y="${(laneY + 4).toFixed(1)}" text-anchor="end" font-size="13">💪🏻</text>
+      ${points
+        .map((pt, i) => {
+          const count = pt.workouts || 0;
+          const cx = getX(i);
+          if (count <= 0) {
+            return `<circle cx="${cx.toFixed(1)}" cy="${laneY.toFixed(1)}" r="1.8" fill="var(--border-strong)" opacity="0.5"/>`;
+          }
+          if (count === 1 || n > 20) {
+            const labelText = count > 1 && !isDense ? String(count) : "";
+            return `
+              <g>
+                <title>${escapeHtml(pt.label)}: ${count} workout${count === 1 ? "" : "s"}</title>
+                <circle cx="${cx.toFixed(1)}" cy="${laneY.toFixed(1)}" r="${(dotR + (count > 1 && isDense ? 1.4 : 0)).toFixed(1)}" fill="var(--accent)"/>
+                ${labelText ? `<text x="${cx.toFixed(1)}" y="${(laneY + 3.5).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="800" fill="#ffffff">${labelText}</text>` : ""}
+              </g>
+            `;
+          }
+          // Stacked crisp badge pill showing exact workout count (week/year views)
+          return `
+            <g>
+              <title>${escapeHtml(pt.label)}: ${count} workouts</title>
+              <circle cx="${cx.toFixed(1)}" cy="${laneY.toFixed(1)}" r="${(dotR + 3.2).toFixed(1)}" fill="var(--accent)"/>
+              <text x="${cx.toFixed(1)}" y="${(laneY + 3.4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff">${count}</text>
+            </g>
+          `;
+        })
+        .join("")}
+    `;
   }
 
   return `
@@ -163,10 +192,18 @@ export function renderMoodTrendSVG(points, { showWorkouts = true } = {}) {
   `;
 }
 
-export function renderMonthCalendar(year, monthIndex, entries, todayKey, lang) {
+export function renderMonthCalendar(
+  year,
+  monthIndex,
+  entries,
+  todayKey,
+  lang,
+  { moodFilter = null, showSymbols = { period: true, workout: true, note: true } } = {}
+) {
   const keys = getMonthKeys(year, monthIndex);
   const firstOffset = mondayIndex(parseDateKey(keys[0]));
   const weekdays = t(lang, "weekdaysShort");
+  const filterActive = moodFilter instanceof Set && moodFilter.size > 0 && moodFilter.size < 6;
 
   const headerHtml = weekdays.map((d) => `<div class="cal-weekday">${d}</div>`).join("");
   const blanks = Array.from({ length: firstOffset }, () => `<div class="cal-cell is-empty"></div>`).join("");
@@ -179,13 +216,35 @@ export function renderMonthCalendar(year, monthIndex, entries, todayKey, lang) {
       const isToday = key === todayKey;
       const hasPeriod = Boolean(entry?.period);
       const wCount = entry?.workouts?.length || 0;
+      const hasNote = Boolean(entry?.note && entry.note.trim());
+      const matchesFilter = !filterActive || (mood && moodFilter.has(mood.value));
+
       const style = mood ? `background:${mood.color};color:${mood.ink};border-color:rgba(0,0,0,0.22);` : "";
-      const cls = ["cal-cell", isToday ? "is-today" : "", hasPeriod ? "has-period" : ""].filter(Boolean).join(" ");
+      const cls = [
+        "cal-cell",
+        isToday ? "is-today" : "",
+        hasPeriod && showSymbols.period ? "has-period" : "",
+        filterActive && !matchesFilter ? "is-dimmed" : ""
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const badges = [];
+      if (hasPeriod && showSymbols.period) {
+        badges.push(`<span class="cal-sym" aria-label="Period">🩸</span>`);
+      }
+      if (wCount > 0 && showSymbols.workout) {
+        badges.push(`<span class="cal-sym" aria-label="Workout">💪🏻${wCount > 1 ? wCount : ""}</span>`);
+      }
+      if (hasNote && showSymbols.note) {
+        badges.push(`<span class="cal-sym" aria-label="Note">🖊️</span>`);
+      }
+
       return `
         <button type="button" class="${cls}" style="${style}" data-action="jump-date" data-date="${key}" aria-label="${key}">
           <span class="cal-cell-num">${dayNum}</span>
-          <span class="cal-cell-emoji">${mood ? mood.emoji : hasPeriod ? "🩸" : ""}</span>
-          ${wCount > 0 ? `<span class="cal-cell-dot">${wCount}×</span>` : `<span style="height:12px"></span>`}
+          <span class="cal-cell-emoji">${mood ? mood.emoji : ""}</span>
+          <span class="cal-cell-syms">${badges.join("")}</span>
         </button>
       `;
     })
@@ -194,8 +253,9 @@ export function renderMonthCalendar(year, monthIndex, entries, todayKey, lang) {
   return `<div class="cal-weekdays">${headerHtml}</div><div class="cal-grid">${blanks}${cells}</div>`;
 }
 
-export function renderYearPixels(year, entries, todayKey, lang) {
+export function renderYearPixels(year, entries, todayKey, lang, { moodFilter = null } = {}) {
   const months = t(lang, "monthsShort");
+  const filterActive = moodFilter instanceof Set && moodFilter.size > 0 && moodFilter.size < 6;
   return `
     <div class="year-grid">
       ${months
@@ -210,12 +270,14 @@ export function renderYearPixels(year, entries, todayKey, lang) {
             .map((key) => {
               const e = entries[key];
               const mood = e?.mood ? MOOD_BY_VALUE[e.mood] : null;
+              const matches = !filterActive || (mood && moodFilter.has(mood.value));
               const style = mood ? `background:${mood.color};border-color:rgba(0,0,0,0.22);` : "";
               const cls = [
                 "year-pixel",
                 e?.period ? "has-period" : "",
                 e?.workouts?.length ? "has-workout" : "",
-                key === todayKey ? "is-today" : ""
+                key === todayKey ? "is-today" : "",
+                filterActive && !matches ? "is-dimmed" : ""
               ]
                 .filter(Boolean)
                 .join(" ");
@@ -238,39 +300,132 @@ export function renderYearPixels(year, entries, todayKey, lang) {
   `;
 }
 
-export function renderDistributionBars(counts, total, lang) {
-  const safeTotal = Math.max(1, total);
+function formatStatVal(count, total, valueMode, suffix = "") {
+  if (valueMode === "percent") {
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    return `${pct}%`;
+  }
+  return `${count}${suffix}`;
+}
+
+// items: Array<{ label, emoji, count, color, isDarkSlice? }>
+export function renderPieChartSVG(items, { valueMode = "count", unit = "", emptyLabel = "0" } = {}) {
+  const positive = items.filter((item) => item.count > 0);
+  const total = positive.reduce((sum, item) => sum + item.count, 0);
+
+  if (total === 0) {
+    return `<div class="empty-state" style="padding:16px 8px"><p class="card-hint">${escapeHtml(emptyLabel)}</p></div>`;
+  }
+
+  const size = 200;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = 74;
+  const innerR = 40;
+
+  let startAngle = -Math.PI / 2;
+  const slices = positive.map((item) => {
+    const fraction = item.count / total;
+    const pct = Math.round(fraction * 100);
+    const valStr = valueMode === "percent" ? `${pct}%` : `${item.count}${unit}`;
+    const title = `${item.label}: ${item.count}${unit} (${pct}%)`;
+
+    if (fraction >= 0.9999) {
+      return `
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${item.color}" stroke="${item.isDarkSlice ? "rgba(255,255,255,0.45)" : "var(--surface)"}" stroke-width="2">
+          <title>${escapeHtml(title)}</title>
+        </circle>
+      `;
+    }
+
+    const angle = fraction * Math.PI * 2;
+    const endAngle = startAngle + angle;
+    const x1 = cx + r * Math.cos(startAngle);
+    const y1 = cy + r * Math.sin(startAngle);
+    const x2 = cx + r * Math.cos(endAngle);
+    const y2 = cy + r * Math.sin(endAngle);
+    const largeArc = angle > Math.PI ? 1 : 0;
+    const path = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+
+    startAngle = endAngle;
+    return `
+      <path d="${path}" fill="${item.color}" stroke="${item.isDarkSlice ? "rgba(255,255,255,0.45)" : "var(--surface)"}" stroke-width="2" stroke-linejoin="round">
+        <title>${escapeHtml(title)}</title>
+      </path>
+    `;
+  });
+
+  const legend = items
+    .map((item) => {
+      const valStr = formatStatVal(item.count, total, valueMode, unit);
+      return `
+        <div class="pie-legend-row ${item.count === 0 ? "is-zero" : ""}">
+          <span class="pie-dot" style="background:${item.color};${item.isDarkSlice ? "border-color:rgba(255,255,255,0.55);" : ""}"></span>
+          <span class="pie-label">${escapeHtml(item.emoji)} ${escapeHtml(item.label)}</span>
+          <span class="pie-val">${valStr}</span>
+        </div>
+      `;
+    })
+    .join("");
+
   return `
-    <div class="bar-list">
-      ${MOODS.map((m) => {
-        const count = counts[m.value] || 0;
-        const pct = Math.round((count / safeTotal) * 100);
-        return `
-          <div class="bar-row">
-            <div class="bar-label">
-              <span>${m.emoji}</span>
-              <span>${escapeHtml(moodLabel(m, lang))}</span>
-            </div>
-            <div class="bar-track">
-              <div class="bar-fill" style="width:${pct}%;background:${m.color}"></div>
-            </div>
-            <div class="bar-value">${count}</div>
-          </div>
-        `;
-      }).join("")}
+    <div class="pie-layout">
+      <svg class="pie-svg" viewBox="0 0 ${size} ${size}" role="img" aria-label="Breakdown pie chart">
+        ${slices.join("")}
+        <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="var(--surface)" stroke="var(--border)" stroke-width="1"/>
+        <text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="20" font-weight="850" fill="var(--text)">${total}</text>
+        <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-muted)">${valueMode === "percent" ? "100%" : "total"}</text>
+      </svg>
+      <div class="pie-legend">${legend}</div>
     </div>
   `;
 }
 
-export function renderWorkoutBars(workouts, counts, lang) {
-  const max = Math.max(1, ...workouts.map((w) => counts[w.id] || 0));
+export function renderDistributionBars(counts, _total, lang, { moodFilter = null, valueMode = "count" } = {}) {
+  const list = MOODS.filter((m) => !moodFilter || moodFilter.size === 0 || moodFilter.has(m.value));
+  const filteredTotal = list.reduce((sum, m) => sum + (counts[m.value] || 0), 0);
+  const safeTotal = Math.max(1, filteredTotal);
+  return `
+    <div class="bar-list">
+      ${list
+        .map((m) => {
+          const count = counts[m.value] || 0;
+          const pct = filteredTotal > 0 ? Math.round((count / safeTotal) * 100) : 0;
+          const display = formatStatVal(count, filteredTotal, valueMode);
+          return `
+            <div class="bar-row">
+              <div class="bar-label">
+                <span>${m.emoji}</span>
+                <span>${escapeHtml(moodLabel(m, lang))}</span>
+              </div>
+              <div class="bar-track">
+                <div class="bar-fill" style="width:${pct}%;background:${m.color}"></div>
+              </div>
+              <div class="bar-value">${display}</div>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+export function renderWorkoutBars(workouts, counts, lang, { workoutFilter = null, valueMode = "count" } = {}) {
+  const list = workouts.filter((w) => !workoutFilter || workoutFilter.size === 0 || workoutFilter.has(w.id));
+  const filteredTotal = list.reduce((sum, w) => sum + (counts[w.id] || 0), 0);
+  const max = Math.max(1, ...list.map((w) => counts[w.id] || 0));
   const unit = t(lang, "timesUnit");
   return `
     <div class="bar-list">
-      ${workouts
-        .map((w) => {
+      ${list
+        .map((w, idx) => {
           const count = counts[w.id] || 0;
-          const pct = Math.round((count / max) * 100);
+          const pctBar = valueMode === "percent"
+            ? (filteredTotal > 0 ? Math.round((count / filteredTotal) * 100) : 0)
+            : Math.round((count / max) * 100);
+          const display = formatStatVal(count, filteredTotal, valueMode, unit);
+          const origIdx = workouts.findIndex((orig) => orig.id === w.id);
+          const color = WORKOUT_COLORS[(origIdx >= 0 ? origIdx : idx) % WORKOUT_COLORS.length];
           return `
             <div class="bar-row">
               <div class="bar-label">
@@ -278,9 +433,9 @@ export function renderWorkoutBars(workouts, counts, lang) {
                 <span>${escapeHtml(w.name)}</span>
               </div>
               <div class="bar-track">
-                <div class="bar-fill" style="width:${pct}%;background:var(--accent)"></div>
+                <div class="bar-fill" style="width:${pctBar}%;background:${color}"></div>
               </div>
-              <div class="bar-value">${count}${unit}</div>
+              <div class="bar-value">${display}</div>
             </div>
           `;
         })

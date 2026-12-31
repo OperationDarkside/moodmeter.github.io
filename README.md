@@ -12,16 +12,16 @@ A simple, calm, ADHD-friendly, mobile-first Progressive Web App (PWA) for tracki
   - **Easy date navigation** so you can log or fix past days in two taps.
 - **Dashboard** — Calm snapshot of today, a tappable 7-day strip, 7-day average mood, weekly workout ring, cycle status, and gentle 30-day check-in rhythm.
 - **Reports** — Switch between **Week**, **Month**, and **Year** overviews:
-  - Mood trend SVG chart with period highlight bands and workout mini-bars
-  - Tappable monthly calendar heatmap
-  - Yearly "Year in Pixels" overview (12 mini-month grids)
-  - Mood distribution and per-workout completion breakdowns
-- **Backup, Share & Multi-Format Export** —
+  - Case-insensitive **Search notes** across all saved entries (with highlighted matches and one-tap jump to the day)
+  - Mood trend SVG chart with period highlight bands and an integrated workout dot lane
+  - Tappable monthly calendar heatmap with **mood filters**, visible **🩸 period**, **💪🏻 workout**, and **🖊️ note** symbols, and **symbol visibility toggles**
+  - Yearly "Year in Pixels" overview (12 mini-month grids) with mood filters
+  - Mood & workout breakdowns with **multi-select filters**, **Count / % toggle**, and **Bars / Pie chart** toggle
+- **Backup & Multi-Format Export** —
   - Lossless `.json` backup & restore (**Merge** or **Replace**; also imports older Moodmeter backups).
-  - **Share / Save to Drive** button using the native Web Share API so Android users can send backups straight to Google Drive without any server or OAuth setup.
   - Offline client-side exports to **CSV**, **TXT**, **XLSX**, and **ODS** (zero external dependencies).
-- **Installable Android PWA** — Offline-first service worker, `manifest.webmanifest`, standard and maskable Foxabit icons, and visible Foxabit logo on mobile and desktop.
-- **Bilingual (English / Deutsch)**, **Auto / Light / Dark** theme, and **custom Font & Background colors** with presets, pickers, and a contrast indicator.
+- **Installable Android PWA** — Offline-first service worker, `manifest.webmanifest`, transparent Foxabit favicon/`any` icons (plus platform-safe opaque maskable & Apple touch icons), and transparent Foxabit logo on mobile and desktop.
+- **Bilingual (English / Deutsch)**, **Auto / Light / Dark** theme, and an inline **Google-style Font & Background color picker** (HSV 2D picker, hue slider, editable HEX + copy, RGB/CMYK/HSV/HSL readouts, Default Light/Dark buttons, and live contrast check).
 
 ## Mood Scale (`Stimmung.pdf`)
 

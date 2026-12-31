@@ -1,13 +1,8 @@
+import { FLOW_LEVELS, MOODS, MOOD_BY_VALUE, moodColorName, moodLabel, t } from "./constants.js";
 import {
-  BG_COLOR_PRESETS,
-  FLOW_LEVELS,
-  FONT_COLOR_PRESETS,
-  MOODS,
-  MOOD_BY_VALUE,
-  moodColorName,
-  moodLabel,
-  t
-} from "./constants.js";
+  contrastRatio,
+  renderInlineColorPicker
+} from "./colorpicker.js";
 import {
   addDays,
   formatDateTime,
@@ -22,10 +17,12 @@ import {
   getWeekKeys
 } from "./date.js";
 import {
+  WORKOUT_COLORS,
   escapeHtml,
   renderDistributionBars,
   renderMonthCalendar,
   renderMoodTrendSVG,
+  renderPieChartSVG,
   renderProgressRing,
   renderWorkoutBars,
   renderYearPixels
@@ -419,6 +416,104 @@ function summarizeKeys(keys, entries, workouts) {
   };
 }
 
+function highlightMatch(text, query) {
+  const safeText = String(text ?? "");
+  const q = String(query ?? "").trim();
+  if (!q) return escapeHtml(safeText);
+  const lowerText = safeText.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  let out = "";
+  let pos = 0;
+  let idx = lowerText.indexOf(lowerQ, pos);
+  while (idx !== -1) {
+    out += escapeHtml(safeText.slice(pos, idx));
+    out += `<mark class="search-hit">${escapeHtml(safeText.slice(idx, idx + q.length))}</mark>`;
+    pos = idx + q.length;
+    idx = lowerText.indexOf(lowerQ, pos);
+  }
+  out += escapeHtml(safeText.slice(pos));
+  return out;
+}
+
+export function renderNoteSearchResults(entries, query, lang) {
+  const q = String(query ?? "").trim();
+  const lowerQ = q.toLowerCase();
+  const allWithNotes = Object.values(entries || {})
+    .filter((e) => e && typeof e.note === "string" && e.note.trim().length > 0)
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  if (allWithNotes.length === 0) {
+    return `<p class="card-hint">${t(lang, "searchNotesEmpty")}</p>`;
+  }
+
+  const matches = q
+    ? allWithNotes.filter((e) => e.note.toLowerCase().includes(lowerQ))
+    : [];
+
+  if (!q) {
+    return `<p class="card-hint">${allWithNotes.length} ${allWithNotes.length === 1 ? t(lang, "searchNotesSingle").replace("found", "").replace("gefunden", "").trim() : t(lang, "searchNotesCount").replace("found", "").replace("gefunden", "").trim()}</p>`;
+  }
+
+  if (matches.length === 0) {
+    return `<p class="card-hint">${t(lang, "searchNotesNoMatches")}</p>`;
+  }
+
+  const countLabel = matches.length === 1 ? t(lang, "searchNotesSingle") : t(lang, "searchNotesCount");
+  const rows = matches
+    .map((e) => {
+      const mood = e.mood ? MOOD_BY_VALUE[e.mood] : null;
+      const wCount = e.workouts?.length || 0;
+      const metaBadges = [
+        mood
+          ? `<span class="badge" style="background:${mood.color};color:${mood.ink};border:1px solid rgba(0,0,0,0.18)">${mood.emoji} ${mood.value}</span>`
+          : "",
+        e.period ? `<span class="badge badge-period">🩸</span>` : "",
+        wCount > 0 ? `<span class="badge badge-accent">💪🏻${wCount > 1 ? wCount : ""}</span>` : ""
+      ]
+        .filter(Boolean)
+        .join("");
+
+      return `
+        <button type="button" class="search-result-item" data-action="jump-date" data-date="${escapeHtml(e.date)}">
+          <div class="search-result-head">
+            <span class="search-result-date">${escapeHtml(formatShortDate(e.date, lang))} · ${escapeHtml(e.date.slice(0, 4))}</span>
+            <span class="search-result-badges">${metaBadges}</span>
+          </div>
+          <div class="search-result-note">${highlightMatch(e.note.trim(), q)}</div>
+        </button>
+      `;
+    })
+    .join("");
+
+  return `
+    <div class="search-meta">${matches.length} ${countLabel}</div>
+    <div class="search-results-list">${rows}</div>
+  `;
+}
+
+function renderMoodFilterChips(selectedSet, actionName, lang) {
+  const allActive = !selectedSet || selectedSet.size === 0 || selectedSet.size === 6;
+  const allChip = `<button type="button" class="filter-chip ${allActive ? "is-active" : ""}" data-action="${actionName}" data-mood="all">${t(lang, "filterAllBtn")}</button>`;
+  const moodChips = MOODS.map((m) => {
+    const active = !allActive && selectedSet.has(m.value);
+    return `
+      <button
+        type="button"
+        class="filter-chip ${active ? "is-active" : ""}"
+        data-action="${actionName}"
+        data-mood="${m.value}"
+        style="--fc:${m.color};--fc-ink:${m.ink}"
+        aria-pressed="${active}"
+      >
+        <span class="filter-chip-dot" style="background:${m.color}"></span>
+        <span>${m.emoji}</span>
+        <span>${m.value}</span>
+      </button>
+    `;
+  }).join("");
+  return `<div class="filter-row">${allChip}${moodChips}</div>`;
+}
+
 export function renderReportsView(state) {
   const lang = state.settings.language;
   const range = state.reportRange;
@@ -426,6 +521,24 @@ export function renderReportsView(state) {
   const [yStr, mStr] = anchor.split("-");
   const year = Number(yStr);
   const monthIdx = Number(mStr) - 1;
+
+  const calMoodFilter = state.calMoodFilter || new Set();
+  const calSymbols = state.calSymbols || { period: true, workout: true, note: true };
+  const moodDistFilter = state.moodDistFilter || new Set();
+  const moodDistValueMode = state.moodDistValueMode || "count";
+  const moodDistChart = state.moodDistChart || "bars";
+  const workoutDistFilter = state.workoutDistFilter || new Set();
+  const workoutDistValueMode = state.workoutDistValueMode || "count";
+  const workoutDistChart = state.workoutDistChart || "bars";
+  const noteQuery = state.noteSearchQuery || "";
+
+  const symbolToggleRow = `
+    <div class="filter-row">
+      <button type="button" class="filter-chip ${calSymbols.period ? "is-active" : ""}" data-action="toggle-cal-symbol" data-symbol="period" aria-pressed="${calSymbols.period}">🩸 ${t(lang, "periodSection")}</button>
+      <button type="button" class="filter-chip ${calSymbols.workout ? "is-active" : ""}" data-action="toggle-cal-symbol" data-symbol="workout" aria-pressed="${calSymbols.workout}">💪🏻 ${t(lang, "workoutCountLegend")}</button>
+      <button type="button" class="filter-chip ${calSymbols.note ? "is-active" : ""}" data-action="toggle-cal-symbol" data-symbol="note" aria-pressed="${calSymbols.note}">🖊️ ${t(lang, "noteLegend")}</button>
+    </div>
+  `;
 
   let keys = [];
   let rangeLabel = "";
@@ -453,6 +566,7 @@ export function renderReportsView(state) {
           .map((k, i) => {
             const e = state.entries[k];
             const mood = e?.mood ? MOOD_BY_VALUE[e.mood] : null;
+            const hasNote = Boolean(e?.note && e.note.trim());
             const dotStyle = mood ? `background:${mood.color};color:${mood.ink};border-color:rgba(0,0,0,0.22);` : "";
             return `
               <button type="button" class="mini-day ${k === state.todayKey ? "is-today" : ""}" data-action="jump-date" data-date="${k}">
@@ -460,7 +574,7 @@ export function renderReportsView(state) {
                 <span class="mini-day-dot ${e?.period ? "has-period" : ""}" style="${dotStyle}">
                   ${mood ? mood.emoji : e?.period ? "🩸" : ""}
                 </span>
-                <span class="mini-day-workout">${e?.workouts?.length ? `💪${e.workouts.length}` : ""}</span>
+                <span class="mini-day-workout">${e?.workouts?.length ? `💪🏻${e.workouts.length > 1 ? e.workouts.length : ""}` : ""}${hasNote ? "🖊️" : ""}</span>
               </button>
             `;
           })
@@ -482,14 +596,28 @@ export function renderReportsView(state) {
     });
     extraVisual = `
       <section class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap">
           <h2 class="card-title">${t(lang, "calendarOverview")}</h2>
           <span class="card-hint">${t(lang, "tapDayToEdit")}</span>
         </div>
-        ${renderMonthCalendar(year, monthIdx, state.entries, state.todayKey, lang)}
+        <div class="filter-panel">
+          <div class="filter-group">
+            <span class="filter-group-label">${t(lang, "filterMoodsLabel")}</span>
+            ${renderMoodFilterChips(calMoodFilter, "toggle-cal-mood", lang)}
+          </div>
+          <div class="filter-group">
+            <span class="filter-group-label">${t(lang, "filterSymbolsLabel")}</span>
+            ${symbolToggleRow}
+          </div>
+        </div>
+        ${renderMonthCalendar(year, monthIdx, state.entries, state.todayKey, lang, {
+          moodFilter: calMoodFilter,
+          showSymbols: calSymbols
+        })}
         <div class="chart-legend">
-          <span class="legend-item"><span class="legend-swatch-period"></span>${t(lang, "periodBandLegend")}</span>
-          <span class="legend-item">💪 ${t(lang, "workoutCountLegend")}</span>
+          <span class="legend-item">🩸 ${t(lang, "periodBandLegend")}</span>
+          <span class="legend-item">💪🏻 ${t(lang, "workoutCountLegend")}</span>
+          <span class="legend-item">🖊️ ${t(lang, "noteLegend")}</span>
         </div>
       </section>
     `;
@@ -511,11 +639,17 @@ export function renderReportsView(state) {
     rangeLabel = String(year);
     extraVisual = `
       <section class="card">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap:wrap">
           <h2 class="card-title">${t(lang, "yearInPixels")}</h2>
           <span class="card-hint">${t(lang, "tapDayToEdit")}</span>
         </div>
-        ${renderYearPixels(year, state.entries, state.todayKey, lang)}
+        <div class="filter-panel">
+          <div class="filter-group">
+            <span class="filter-group-label">${t(lang, "filterMoodsLabel")}</span>
+            ${renderMoodFilterChips(calMoodFilter, "toggle-cal-mood", lang)}
+          </div>
+        </div>
+        ${renderYearPixels(year, state.entries, state.todayKey, lang, { moodFilter: calMoodFilter })}
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-swatch-period"></span>${t(lang, "periodBandLegend")}</span>
           <span class="legend-item">• ${t(lang, "workoutCountLegend")}</span>
@@ -528,6 +662,65 @@ export function renderReportsView(state) {
   const avgMoodRounded = summary.avgMood !== null ? MOOD_BY_VALUE[Math.round(summary.avgMood)] : null;
   const hasAny = summary.moodDays > 0 || summary.periodDays > 0 || summary.totalWorkouts > 0;
 
+  // Mood breakdown body (Bars or Pie)
+  const moodPieItems = MOODS.filter(
+    (m) => moodDistFilter.size === 0 || moodDistFilter.size === 6 || moodDistFilter.has(m.value)
+  ).map((m) => ({
+    label: moodLabel(m, lang),
+    emoji: m.emoji,
+    count: summary.moodCounts[m.value] || 0,
+    color: m.color,
+    isDarkSlice: m.value === 1
+  }));
+
+  const moodBreakdownBody =
+    moodDistChart === "pie"
+      ? renderPieChartSVG(moodPieItems, {
+          valueMode: moodDistValueMode,
+          emptyLabel: t(lang, "filterNoneMatches")
+        })
+      : renderDistributionBars(summary.moodCounts, summary.moodDays, lang, {
+          moodFilter: moodDistFilter,
+          valueMode: moodDistValueMode
+        });
+
+  // Workout breakdown body (Bars or Pie)
+  const allWorkouts = state.settings.workouts;
+  const workoutAllActive = workoutDistFilter.size === 0 || workoutDistFilter.size === allWorkouts.length;
+  const workoutFilterChips = `
+    <div class="filter-row">
+      <button type="button" class="filter-chip ${workoutAllActive ? "is-active" : ""}" data-action="toggle-workout-dist" data-workout-id="all">${t(lang, "filterAllBtn")}</button>
+      ${allWorkouts
+        .map((w) => {
+          const active = !workoutAllActive && workoutDistFilter.has(w.id);
+          return `<button type="button" class="filter-chip ${active ? "is-active" : ""}" data-action="toggle-workout-dist" data-workout-id="${escapeHtml(w.id)}" aria-pressed="${active}">${escapeHtml(w.icon)} ${escapeHtml(w.name)}</button>`;
+        })
+        .join("")}
+    </div>
+  `;
+
+  const workoutPieItems = allWorkouts
+    .map((w, idx) => ({ w, idx }))
+    .filter(({ w }) => workoutAllActive || workoutDistFilter.has(w.id))
+    .map(({ w, idx }) => ({
+      label: w.name,
+      emoji: w.icon,
+      count: summary.workoutCounts[w.id] || 0,
+      color: WORKOUT_COLORS[idx % WORKOUT_COLORS.length]
+    }));
+
+  const workoutBreakdownBody =
+    workoutDistChart === "pie"
+      ? renderPieChartSVG(workoutPieItems, {
+          valueMode: workoutDistValueMode,
+          unit: t(lang, "timesUnit"),
+          emptyLabel: t(lang, "filterNoneMatches")
+        })
+      : renderWorkoutBars(allWorkouts, summary.workoutCounts, lang, {
+          workoutFilter: workoutAllActive ? null : workoutDistFilter,
+          valueMode: workoutDistValueMode
+        });
+
   return `
     <header class="page-header">
       <div>
@@ -535,6 +728,29 @@ export function renderReportsView(state) {
         <p class="page-subtitle">${t(lang, "reportsSubtitle")}</p>
       </div>
     </header>
+
+    <section class="card" aria-labelledby="note-search-heading">
+      <h2 id="note-search-heading" class="card-title">🔍 ${t(lang, "searchNotesTitle")}</h2>
+      <div class="search-input-wrap">
+        <input
+          type="search"
+          id="note-search-input"
+          class="text-input search-input"
+          data-action="search-notes"
+          value="${escapeHtml(noteQuery)}"
+          placeholder="${escapeHtml(t(lang, "searchNotesPlaceholder"))}"
+          autocomplete="off"
+        />
+        ${
+          noteQuery
+            ? `<button type="button" class="search-clear-btn" data-action="clear-note-search" aria-label="${escapeHtml(t(lang, "searchNotesClear"))}">×</button>`
+            : ""
+        }
+      </div>
+      <div id="note-search-results">
+        ${renderNoteSearchResults(state.entries, noteQuery, lang)}
+      </div>
+    </section>
 
     <div class="segmented" role="tablist" aria-label="Report range">
       <button type="button" class="segmented-btn ${range === "week" ? "is-active" : ""}" data-action="set-report-range" data-range="week">${t(lang, "rangeWeek")}</button>
@@ -561,7 +777,7 @@ export function renderReportsView(state) {
       </div>
       <div class="stat-card">
         <span class="stat-label">${t(lang, "totalWorkouts")}</span>
-        <span class="stat-value" style="color:var(--accent-text)">💪 ${summary.totalWorkouts}</span>
+        <span class="stat-value" style="color:var(--accent-text)">💪🏻 ${summary.totalWorkouts}</span>
         <span class="stat-sub">${t(lang, "workoutsDoneOf")}</span>
       </div>
     </div>
@@ -579,7 +795,7 @@ export function renderReportsView(state) {
         </div>
         <div class="chart-legend">
           ${range !== "year" ? `<span class="legend-item"><span class="legend-swatch-period"></span>${t(lang, "periodBandLegend")}</span>` : ""}
-          <span class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span>${t(lang, "workoutCountLegend")}</span>
+          <span class="legend-item">💪🏻 ${t(lang, "workoutCountLegend")}</span>
         </div>
         ${range === "week" ? extraVisual : ""}
       </section>
@@ -587,43 +803,43 @@ export function renderReportsView(state) {
       ${range !== "week" ? extraVisual : ""}
 
       <section class="card">
-        <h2 class="card-title">${t(lang, "moodDistribution")}</h2>
-        ${renderDistributionBars(summary.moodCounts, summary.moodDays, lang)}
+        <div class="card-header breakdown-head">
+          <h2 class="card-title">${t(lang, "moodDistribution")}</h2>
+          <div class="breakdown-toggles">
+            <div class="mini-pill-group">
+              <button type="button" class="mini-pill ${moodDistValueMode === "count" ? "is-active" : ""}" data-action="set-mood-dist-mode" data-mode="count">${t(lang, "displayCount")}</button>
+              <button type="button" class="mini-pill ${moodDistValueMode === "percent" ? "is-active" : ""}" data-action="set-mood-dist-mode" data-mode="percent">${t(lang, "displayPercent")}</button>
+            </div>
+            <div class="mini-pill-group">
+              <button type="button" class="mini-pill ${moodDistChart === "bars" ? "is-active" : ""}" data-action="set-mood-dist-chart" data-chart="bars">${t(lang, "chartBars")}</button>
+              <button type="button" class="mini-pill ${moodDistChart === "pie" ? "is-active" : ""}" data-action="set-mood-dist-chart" data-chart="pie">${t(lang, "chartPie")}</button>
+            </div>
+          </div>
+        </div>
+        ${renderMoodFilterChips(moodDistFilter, "toggle-mood-dist", lang)}
+        ${moodBreakdownBody}
       </section>
 
       <section class="card">
-        <h2 class="card-title">${t(lang, "workoutBreakdown")}</h2>
-        ${renderWorkoutBars(state.settings.workouts, summary.workoutCounts, lang)}
+        <div class="card-header breakdown-head">
+          <h2 class="card-title">${t(lang, "workoutBreakdown")}</h2>
+          <div class="breakdown-toggles">
+            <div class="mini-pill-group">
+              <button type="button" class="mini-pill ${workoutDistValueMode === "count" ? "is-active" : ""}" data-action="set-workout-dist-mode" data-mode="count">${t(lang, "displayCount")}</button>
+              <button type="button" class="mini-pill ${workoutDistValueMode === "percent" ? "is-active" : ""}" data-action="set-workout-dist-mode" data-mode="percent">${t(lang, "displayPercent")}</button>
+            </div>
+            <div class="mini-pill-group">
+              <button type="button" class="mini-pill ${workoutDistChart === "bars" ? "is-active" : ""}" data-action="set-workout-dist-chart" data-chart="bars">${t(lang, "chartBars")}</button>
+              <button type="button" class="mini-pill ${workoutDistChart === "pie" ? "is-active" : ""}" data-action="set-workout-dist-chart" data-chart="pie">${t(lang, "chartPie")}</button>
+            </div>
+          </div>
+        </div>
+        ${workoutFilterChips}
+        ${workoutBreakdownBody}
       </section>
     `
     }
   `;
-}
-
-function hexToRgb(hex) {
-  const clean = hex.replace("#", "");
-  return {
-    r: parseInt(clean.slice(0, 2), 16),
-    g: parseInt(clean.slice(2, 4), 16),
-    b: parseInt(clean.slice(4, 6), 16)
-  };
-}
-
-function relativeLuminance(hex) {
-  const { r, g, b } = hexToRgb(hex);
-  const srgb = [r, g, b].map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
-}
-
-function contrastRatio(hexA, hexB) {
-  const l1 = relativeLuminance(hexA);
-  const l2 = relativeLuminance(hexB);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 function effectiveThemeColors(theme) {
@@ -642,26 +858,11 @@ export function renderSettingsView(state) {
   const effectiveBg = bgColor || themeDefaults.bg;
   const contrast = contrastRatio(effectiveText, effectiveBg);
   const lowContrast = contrast < 4.5;
+  const colorPickerTarget = state.colorPickerTarget === "bg" ? "bg" : "text";
+  const activeHex = colorPickerTarget === "bg" ? effectiveBg : effectiveText;
+  const activeHsv = state.colorPickerHsv?.[colorPickerTarget] || null;
   const isStandalone =
     window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator?.standalone === true;
-
-  const fontSwatches = FONT_COLOR_PRESETS.map((p) => {
-    const active = textColor === p.value;
-    const label = p.labelKey ? t(lang, p.labelKey) : p.label;
-    if (p.swatch === "auto") {
-      return `<button type="button" class="color-swatch swatch-auto ${active ? "is-active" : ""}" data-action="set-text-color" data-color="" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}">A</button>`;
-    }
-    return `<button type="button" class="color-swatch ${active ? "is-active" : ""}" data-action="set-text-color" data-color="${p.value}" style="background:${p.value}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}"></button>`;
-  }).join("");
-
-  const bgSwatches = BG_COLOR_PRESETS.map((p) => {
-    const active = bgColor === p.value;
-    const label = p.labelKey ? t(lang, p.labelKey) : p.label;
-    if (p.swatch === "auto") {
-      return `<button type="button" class="color-swatch swatch-auto ${active ? "is-active" : ""}" data-action="set-bg-color" data-color="" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}">↺</button>`;
-    }
-    return `<button type="button" class="color-swatch ${active ? "is-active" : ""}" data-action="set-bg-color" data-color="${p.value}" style="background:${p.value}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" aria-pressed="${active}"></button>`;
-  }).join("");
 
   const workoutRows = state.settings.workouts
     .map(
@@ -731,13 +932,11 @@ export function renderSettingsView(state) {
       </div>
       <div class="btn-row">
         <button type="button" class="btn btn-primary" data-action="export-json">⬇️ ${t(lang, "exportBtn")}</button>
-        <button type="button" class="btn btn-secondary" data-action="share-backup">📤 ${t(lang, "shareBackupBtn")}</button>
         <label class="btn btn-secondary" style="cursor:pointer">
           ⬆️ ${t(lang, "importBtn")}
           <input type="file" accept="application/json,.json" class="file-input-hidden" data-action="import-json" />
         </label>
       </div>
-      <p class="card-hint">${t(lang, "shareBackupHint")}</p>
     </section>
 
     <section class="card">
@@ -771,39 +970,48 @@ export function renderSettingsView(state) {
     </section>
 
     <section class="card">
-      <div class="card-header" style="flex-wrap:wrap">
-        <div>
-          <h2 class="card-title">🖌️ ${t(lang, "customColorsTitle")}</h2>
-          <p class="card-hint">${t(lang, "customColorsDesc")}</p>
-        </div>
-        ${
-          textColor || bgColor
-            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="reset-colors">${t(lang, "resetColorsBtn")}</button>`
-            : ""
-        }
+      <div>
+        <h2 class="card-title">🖌️ ${t(lang, "customColorsTitle")}</h2>
+        <p class="card-hint">${t(lang, "customColorsDesc")}</p>
       </div>
 
-      <div class="color-control">
-        <div class="color-control-head">
-          <label for="picker-text-color" style="font-weight:700">${t(lang, "textColorLabel")}</label>
-          <div class="color-picker-wrap">
-            <span class="color-hex-tag" id="text-color-label">${textColor || t(lang, "defaultWord")}</span>
-            <input type="color" id="picker-text-color" class="color-input" data-action="pick-text-color" value="${effectiveText}" aria-label="${escapeHtml(t(lang, "textColorLabel"))}" />
-          </div>
-        </div>
-        <div class="swatch-row">${fontSwatches}</div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-secondary btn-sm" data-action="apply-default-light">☀️ ${t(lang, "defaultLightBtn")}</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="apply-default-dark">🌙 ${t(lang, "defaultDarkBtn")}</button>
       </div>
 
-      <div class="color-control">
-        <div class="color-control-head">
-          <label for="picker-bg-color" style="font-weight:700">${t(lang, "bgColorLabel")}</label>
-          <div class="color-picker-wrap">
-            <span class="color-hex-tag" id="bg-color-label">${bgColor || t(lang, "defaultWord")}</span>
-            <input type="color" id="picker-bg-color" class="color-input" data-action="pick-bg-color" value="${effectiveBg}" aria-label="${escapeHtml(t(lang, "bgColorLabel"))}" />
-          </div>
-        </div>
-        <div class="swatch-row">${bgSwatches}</div>
+      <div class="cp-target-tabs" role="tablist" aria-label="Color target">
+        <button
+          type="button"
+          class="cp-tab ${colorPickerTarget === "text" ? "is-active" : ""}"
+          data-action="set-cp-target"
+          data-target="text"
+          role="tab"
+          aria-selected="${colorPickerTarget === "text"}"
+        >
+          <span class="cp-tab-swatch" id="cp-tab-swatch-text" style="background:${effectiveText}"></span>
+          <span>${t(lang, "textColorLabel")}</span>
+        </button>
+        <button
+          type="button"
+          class="cp-tab ${colorPickerTarget === "bg" ? "is-active" : ""}"
+          data-action="set-cp-target"
+          data-target="bg"
+          role="tab"
+          aria-selected="${colorPickerTarget === "bg"}"
+        >
+          <span class="cp-tab-swatch" id="cp-tab-swatch-bg" style="background:${effectiveBg}"></span>
+          <span>${t(lang, "bgColorLabel")}</span>
+        </button>
       </div>
+
+      ${renderInlineColorPicker({
+        target: colorPickerTarget,
+        hex: activeHex,
+        hsv: activeHsv,
+        copyLabel: t(lang, "copyColorLabel"),
+        hexLabel: "HEX"
+      })}
 
       <div class="color-preview-box" id="color-preview-box" style="background:${effectiveBg};color:${effectiveText}">
         <span style="font-weight:800">${t(lang, "previewSample")}</span>

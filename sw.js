@@ -1,4 +1,4 @@
-const CACHE_VERSION = "foxabit-v2.0.0";
+const CACHE_VERSION = "foxabit-v2.1.0";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const APP_SHELL = [
   "./js/date.js",
   "./js/storage.js",
   "./js/export.js",
+  "./js/colorpicker.js",
   "./js/charts.js",
   "./js/views.js",
   "./js/app.js",
